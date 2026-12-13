@@ -1,12 +1,13 @@
-import { useCallback, type ChangeEvent } from 'react'
-import { MEDIA_UPLOAD_MIME_TYPES, type ProjectDetailsFormValues } from '../types'
+import type { ChangeEvent, DragEvent } from 'react'
+import { MEDIA_UPLOAD_MIME_TYPES, normalizeWebsiteUrl, type ProjectDetailsFormValues } from '../types'
 
 const MEDIA_ACCEPT = MEDIA_UPLOAD_MIME_TYPES.join(',')
 
 type MockupUploadsStepProps = {
   values: ProjectDetailsFormValues
-  onLandscapeMockupChange: (file: File | null, preview: string | null) => void
-  onWebsiteMockupChange: (file: File | null, preview: string | null) => void
+  /** A File uploads/replaces the mockup; null removes it. */
+  onLandscapeMockupChange: (file: File | null) => void
+  onWebsiteMockupChange: (file: File | null) => void
   onWebsiteFieldChange: (
     field: 'websiteUrl' | 'websiteTitle' | 'websiteDescription',
     value: string,
@@ -36,36 +37,28 @@ const Step4 = ({
   const websiteDescription = values.websiteDescription
   const isWebsiteEnabled = values.isWebsiteEnabled
 
-  const handleLocalMockupFile = useCallback(
-    (
-      file: File | null,
-      onChange: (file: File | null, preview: string | null) => void,
-    ) => {
-      if (!file) {
-        onChange(null, null)
-        return
-      }
-      const reader = new FileReader()
-      reader.onload = () => {
-        onChange(file, typeof reader.result === 'string' ? reader.result : null)
-      }
-      reader.onerror = () => {
-        onChange(null, null)
-      }
-      reader.readAsDataURL(file)
-    },
-    [],
-  )
+  // Only ever preview/link to a validated absolute http(s) URL.
+  const safeWebsiteUrl = normalizeWebsiteUrl(websiteUrl)
 
-  const handleLocalMockupChange = useCallback(
-    (
-      event: ChangeEvent<HTMLInputElement>,
-      onChange: (file: File | null, preview: string | null) => void,
-    ) => {
-      handleLocalMockupFile(event.target.files?.[0] ?? null, onChange)
+  const handleFileInput = (
+    event: ChangeEvent<HTMLInputElement>,
+    onChange: (file: File) => void,
+  ) => {
+    const file = event.target.files?.[0]
+    // Clear the input so re-selecting the same file still fires onChange.
+    event.target.value = ''
+    // No file means the picker was cancelled — keep the current image.
+    if (file) onChange(file)
+  }
+
+  const dropHandlers = (onChange: (file: File) => void) => ({
+    onDragOver: (event: DragEvent<HTMLDivElement>) => event.preventDefault(),
+    onDrop: (event: DragEvent<HTMLDivElement>) => {
+      event.preventDefault()
+      const file = event.dataTransfer.files?.[0]
+      if (file) onChange(file)
     },
-    [handleLocalMockupFile],
-  )
+  })
 
   return (
     <div className="space-y-5 pb-16">
@@ -81,11 +74,7 @@ const Step4 = ({
           Landscape mockup <span className="text-danger">*</span>
         </p>
         <div
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => {
-            event.preventDefault()
-            handleLocalMockupFile(event.dataTransfer.files?.[0] ?? null, onLandscapeMockupChange)
-          }}
+          {...dropHandlers(onLandscapeMockupChange)}
           className={[
             'relative flex flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed bg-background/30 p-4 text-center transition',
             landscapeMockupPreview ? 'border-border/40 bg-background/40' : 'border-border/55 hover:border-accent/50',
@@ -102,7 +91,7 @@ const Step4 = ({
               <div className="flex items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => onLandscapeMockupChange(null, null)}
+                  onClick={() => onLandscapeMockupChange(null)}
                   className="inline-flex items-center rounded-xl border border-border/60 px-3 py-1.5 text-xs font-semibold text-text-secondary transition hover:border-error/70 hover:text-error"
                 >
                   Remove
@@ -142,11 +131,7 @@ const Step4 = ({
             type="file"
             accept={MEDIA_ACCEPT}
             className="hidden"
-            onChange={(event) =>
-              handleLocalMockupChange(event, (file, preview) =>
-                onLandscapeMockupChange(file, preview),
-              )
-            }
+            onChange={(event) => handleFileInput(event, onLandscapeMockupChange)}
           />
         </div>
         {errors.landscapeMockup ? (
@@ -159,11 +144,7 @@ const Step4 = ({
           Website mockup <span className="text-danger">*</span>
         </p>
         <div
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => {
-            event.preventDefault()
-            handleLocalMockupFile(event.dataTransfer.files?.[0] ?? null, onWebsiteMockupChange)
-          }}
+          {...dropHandlers(onWebsiteMockupChange)}
           className={[
             'relative flex flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed bg-background/30 p-4 text-center transition',
             websiteMockupPreview ? 'border-border/40 bg-background/40' : 'border-border/55 hover:border-accent/50',
@@ -180,7 +161,7 @@ const Step4 = ({
               <div className="flex items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => onWebsiteMockupChange(null, null)}
+                  onClick={() => onWebsiteMockupChange(null)}
                   className="inline-flex items-center rounded-xl border border-border/60 px-3 py-1.5 text-xs font-semibold text-text-secondary transition hover:border-error/70 hover:text-error"
                 >
                   Remove
@@ -220,11 +201,7 @@ const Step4 = ({
             type="file"
             accept={MEDIA_ACCEPT}
             className="hidden"
-            onChange={(event) =>
-              handleLocalMockupChange(event, (file, preview) =>
-                onWebsiteMockupChange(file, preview),
-              )
-            }
+            onChange={(event) => handleFileInput(event, onWebsiteMockupChange)}
           />
         </div>
         {errors.websiteMockup ? (
@@ -323,16 +300,16 @@ const Step4 = ({
                   {websiteUrl.trim() ? websiteUrl.trim() : 'No live URL added yet'}
                 </p>
               </div>
-              {websiteUrl.trim() ? (
+              {safeWebsiteUrl ? (
                 <span className="hidden rounded-full bg-accent/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-accent sm:inline-flex">
                   Live preview
                 </span>
               ) : null}
             </div>
-            {websiteUrl.trim() && isWebsiteEnabled ? (
+            {safeWebsiteUrl && isWebsiteEnabled ? (
               <div className="mt-2 overflow-hidden rounded-xl border border-border/60 bg-background/60">
                 <iframe
-                  src={websiteUrl}
+                  src={safeWebsiteUrl}
                   title="Live site preview"
                   loading="lazy"
                   className="h-32 w-full border-0"

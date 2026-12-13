@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, type ChangeEvent, type DragEvent } from 'react'
 import { MEDIA_UPLOAD_MIME_TYPES, type ProjectDetailsFormValues, type ProjectMediaField } from '../types'
 
 type ProjectMediaStepProps = {
@@ -12,7 +12,7 @@ type ProjectMediaStepProps = {
     brandDescription?: string
   }
   fileInputResetKeys: Record<ProjectMediaField, number>
-  onAssetChange: (field: ProjectMediaField, file: File | null) => void
+  onAssetChange: (field: ProjectMediaField, file: File) => void
   onAssetRemove: (field: ProjectMediaField) => void
   onColorChange: (field: 'primaryColor' | 'secondaryColor' | 'accentColor', value: string) => void
   onFieldChange: <
@@ -49,6 +49,23 @@ const Step3 = ({
         ? values.brandingMockupPreview
         : values.brandingMockupSecondaryPreview
 
+  const handleFileInput = (field: ProjectMediaField, event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    // Clear the input so re-selecting the same file still fires onChange.
+    event.target.value = ''
+    // No file means the picker was cancelled — keep the current image.
+    if (file) onAssetChange(field, file)
+  }
+
+  const dropHandlers = (field: ProjectMediaField) => ({
+    onDragOver: (event: DragEvent<HTMLDivElement>) => event.preventDefault(),
+    onDrop: (event: DragEvent<HTMLDivElement>) => {
+      event.preventDefault()
+      const file = event.dataTransfer.files?.[0]
+      if (file) onAssetChange(field, file)
+    },
+  })
+
   return (
     <div className="space-y-6 pb-24">
       <div className="space-y-0.5">
@@ -67,7 +84,7 @@ const Step3 = ({
           <p className="text-sm text-text-muted">
             Upload the primary client-facing frame for this project. GIF uploads are supported.
           </p>
-          <p className="text-xs text-text-muted">PNG, JPG, or GIF up to 2MB · 817×400px (≈2.04:1).</p>
+          <p className="text-xs text-text-muted">PNG, JPG, GIF, or WebP up to 2MB · 817×400px (≈2.04:1).</p>
         </div>
 
         {(() => {
@@ -79,12 +96,7 @@ const Step3 = ({
 
           return (
             <div
-              onDragOver={(event) => event.preventDefault()}
-              onDrop={(event) => {
-                event.preventDefault()
-                const file = event.dataTransfer.files?.[0] ?? null
-                if (file) onAssetChange(field, file)
-              }}
+              {...dropHandlers(field)}
               className={[
                 'relative flex flex-col items-center justify-center gap-4 rounded-3xl border-2 border-dashed border-border/55 bg-background/30 p-6 text-center transition',
                 hasPreview ? 'border-border/40 bg-background/40' : 'hover:border-accent/50',
@@ -123,7 +135,7 @@ const Step3 = ({
                       </svg>
                     </span>
                     <p className="text-sm font-medium text-text-secondary">Drag & drop or click to upload</p>
-                    <p className="text-xs text-text-muted">PNG, JPG, or GIF up to 2MB · 817×400px (≈2.04:1)</p>
+                    <p className="text-xs text-text-muted">PNG, JPG, GIF, or WebP up to 2MB · 817×400px (≈2.04:1)</p>
                   </div>
                   <label
                     htmlFor={inputId}
@@ -139,7 +151,7 @@ const Step3 = ({
                 type="file"
                 accept={MEDIA_ACCEPT}
                 className="hidden"
-                onChange={(event) => onAssetChange(field, event.target.files?.[0] ?? null)}
+                onChange={(event) => handleFileInput(field, event)}
               />
 
               {error ? <p className="mt-2 text-xs text-error">{error}</p> : null}
@@ -170,16 +182,11 @@ const Step3 = ({
               <div key={field} className="space-y-3">
                 <div className="space-y-1">
                   <p className="text-sm font-medium text-text-secondary">{title}</p>
-                  <p className="text-xs text-text-muted">PNG, JPG, or GIF up to 2MB · 770×770px (1:1 square).</p>
+                  <p className="text-xs text-text-muted">PNG, JPG, GIF, or WebP up to 2MB · 770×770px (1:1 square).</p>
                 </div>
 
                 <div
-                  onDragOver={(event) => event.preventDefault()}
-                  onDrop={(event) => {
-                    event.preventDefault()
-                    const file = event.dataTransfer.files?.[0] ?? null
-                    if (file) onAssetChange(field, file)
-                  }}
+                  {...dropHandlers(field)}
                   className={[
                     'relative flex flex-col items-center justify-center gap-4 rounded-3xl border-2 border-dashed border-border/55 bg-background/30 p-6 text-center transition',
                     hasPreview ? 'border-border/40 bg-background/40' : 'hover:border-accent/50',
@@ -218,7 +225,7 @@ const Step3 = ({
                           </svg>
                         </span>
                         <p className="text-sm font-medium text-text-secondary">Drag & drop or click to upload</p>
-                        <p className="text-xs text-text-muted">PNG, JPG, or GIF up to 2MB · 770×770px (1:1)</p>
+                        <p className="text-xs text-text-muted">PNG, JPG, GIF, or WebP up to 2MB · 770×770px (1:1)</p>
                       </div>
                       <label
                         htmlFor={inputId}
@@ -234,7 +241,7 @@ const Step3 = ({
                     type="file"
                     accept={MEDIA_ACCEPT}
                     className="hidden"
-                    onChange={(event) => onAssetChange(field, event.target.files?.[0] ?? null)}
+                    onChange={(event) => handleFileInput(field, event)}
                   />
                 </div>
 

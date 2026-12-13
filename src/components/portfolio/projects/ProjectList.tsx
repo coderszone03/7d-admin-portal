@@ -5,7 +5,7 @@ import {
   useState,
   type ChangeEvent,
 } from 'react'
-import { getCategoryLabel, PROJECT_CATEGORY_OPTIONS, type Project } from './types'
+import { getCategoryLabel, normalizeWebsiteUrl, PROJECT_CATEGORY_OPTIONS, type Project } from './types'
 
 type ProjectListProps = {
   projects: Project[]
@@ -650,9 +650,9 @@ const ProjectList = ({
                         {activeProject.websiteDescription}
                       </p>
                     ) : null}
-                    {activeProject.websiteUrl ? (
+                    {normalizeWebsiteUrl(activeProject.websiteUrl) ? (
                       <a
-                        href={activeProject.websiteUrl}
+                        href={normalizeWebsiteUrl(activeProject.websiteUrl) ?? undefined}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"

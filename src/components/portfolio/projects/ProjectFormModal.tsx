@@ -11,10 +11,13 @@ import {
   MAX_KEYWORDS,
   MAX_MEDIA_ASSET_SIZE,
   MAX_THUMBNAIL_SIZE,
+  MEDIA_UPLOAD_FORMATS_LABEL,
   MEDIA_UPLOAD_MIME_TYPES,
   PROJECT_KEYWORD_OPTIONS,
+  normalizeWebsiteUrl,
   validateImageDimensions,
   validatePreviewDimensions,
+  type ImageSpec,
   type Project,
   type ProjectDetailsFormValues,
   type ProjectDetailsStepPayload,
@@ -193,6 +196,9 @@ const ProjectFormModal = ({
   const [isPreloadingImages, setIsPreloadingImages] = useState(false)
 
   const fileInputResetToken = useRef(0)
+  // Data URLs produced by the edit-mode preload, keyed by preview field. Lets the
+  // step validators tell a saved image (skip ratio check) from a fresh upload.
+  const preloadedPreviews = useRef<Partial<Record<keyof ProjectDetailsFormValues, string>>>({})
   const clientMockupInputResetToken = useRef(0)
   const brandingMockupInputResetToken = useRef(0)
   const brandingMockupSecondaryInputResetToken = useRef(0)
@@ -214,73 +220,70 @@ const ProjectFormModal = ({
   // On edit, preload every existing image URL into a data URL up front so the submit
   // payload always contains real blobs (avoids race/CORS issues at submit time).
   useEffect(() => {
-    if (!isOpen || !initialProject) return
-    let cancelled = false
+    if (!isOpen || !initialProject) {
+      setIsPreloadingImages(false)
+      return
+    }
+    const controller = new AbortController()
+    preloadedPreviews.current = {}
 
-    const loadImageAsDataUrl = (url: string): Promise<string | null> =>
-      new Promise((resolve) => {
-        if (!url || url.startsWith('data:')) {
-          resolve(url || null)
-          return
+    // Fetch the original bytes rather than re-encoding through a canvas, so the file
+    // keeps its format and size (a canvas PNG of a 2MB JPEG can be several times larger).
+    const loadImageAsDataUrl = async (url: string): Promise<string | null> => {
+      if (url.startsWith('data:')) return url
+      try {
+        const response = await fetch(url, { signal: controller.signal })
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        const blob = await response.blob()
+        return await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(reader.result as string)
+          reader.onerror = () => reject(new Error('Failed to read image'))
+          reader.readAsDataURL(blob)
+        })
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          console.warn('[portfolio edit] failed to preload image', url, err)
         }
-        const img = new Image()
-        img.crossOrigin = 'anonymous'
-        img.onload = () => {
-          try {
-            const canvas = document.createElement('canvas')
-            canvas.width = img.naturalWidth
-            canvas.height = img.naturalHeight
-            const ctx = canvas.getContext('2d')
-            if (!ctx) {
-              resolve(null)
-              return
-            }
-            ctx.drawImage(img, 0, 0)
-            resolve(canvas.toDataURL('image/png'))
-          } catch (err) {
-            console.warn('[portfolio edit] canvas taint on image', url, err)
-            resolve(null)
-          }
-        }
-        img.onerror = () => {
-          console.warn('[portfolio edit] failed to load image', url)
-          resolve(null)
-        }
-        img.src = url
-      })
+        return null
+      }
+    }
+
+    const slots: Array<[
+      | 'thumbnailPreview'
+      | 'clientMockupPreview'
+      | 'brandingMockupPreview'
+      | 'brandingMockupSecondaryPreview'
+      | 'landscapeMockupPreview'
+      | 'websiteMockupPreview'
+      | 'footerMockupPreview',
+      string | null,
+    ]> = [
+      ['thumbnailPreview', initialProject.thumbnailUrl || null],
+      ['clientMockupPreview', initialProject.clientMockupUrl],
+      ['brandingMockupPreview', initialProject.brandingMockupUrl],
+      ['brandingMockupSecondaryPreview', initialProject.brandingMockupSecondaryUrl],
+      ['landscapeMockupPreview', initialProject.landscapeMockupUrl],
+      ['websiteMockupPreview', initialProject.websiteMockupUrl],
+      ['footerMockupPreview', initialProject.footerMockupUrl],
+    ]
 
     setIsPreloadingImages(true)
     ;(async () => {
-      const slots: Array<[keyof ProjectDetailsFormValues, string | null]> = [
-        ['thumbnailPreview', initialProject.thumbnailUrl || null],
-        ['clientMockupPreview', initialProject.clientMockupUrl],
-        ['brandingMockupPreview', initialProject.brandingMockupUrl],
-        ['brandingMockupSecondaryPreview', initialProject.brandingMockupSecondaryUrl],
-        ['landscapeMockupPreview', initialProject.landscapeMockupUrl],
-        ['websiteMockupPreview', initialProject.websiteMockupUrl],
-        ['footerMockupPreview', initialProject.footerMockupUrl],
-      ]
       const resolved = await Promise.all(
-        slots.map(async ([key, url]) => {
-          if (!url) {
-            console.warn('[portfolio edit] no URL for', key)
-            return null
-          }
-          const dataUrl = await loadImageAsDataUrl(url)
-          if (!dataUrl) {
-            console.warn('[portfolio edit] preload FAILED for', key, url)
-          } else {
-            console.info('[portfolio edit] preload ok', key)
-          }
-          return dataUrl
-        }),
+        slots.map(([, url]) => (url ? loadImageAsDataUrl(url) : Promise.resolve(null))),
       )
-      if (cancelled) return
+      if (controller.signal.aborted) return
       setValues((prev) => {
         const next = { ...prev }
-        slots.forEach(([key], idx) => {
+        slots.forEach(([key, originalUrl], idx) => {
           const dataUrl = resolved[idx]
-          if (dataUrl) (next as any)[key] = dataUrl
+          // Only swap in the preloaded copy if the user hasn't already replaced or
+          // removed this image while the preload was in flight.
+          if (dataUrl && prev[key] === originalUrl) {
+            next[key] = dataUrl
+            preloadedPreviews.current[key] = dataUrl
+          }
         })
         return next
       })
@@ -288,7 +291,10 @@ const ProjectFormModal = ({
     })()
 
     return () => {
-      cancelled = true
+      controller.abort()
+      // Never leave the submit button stuck on "Preparing images…" if the modal
+      // closes (or switches project) mid-preload.
+      setIsPreloadingImages(false)
     }
   }, [initialProject, isOpen])
 
@@ -357,50 +363,62 @@ const ProjectFormModal = ({
     }))
   }
 
-  const handleLandscapeMockupChange = async (file: File | null, preview: string | null) => {
-    if (!file) {
-      setValues((prev) => ({ ...prev, landscapeMockupPreview: preview }))
-      setErrors((prev) => ({ ...prev, landscapeMockup: undefined }))
-      return
+  // Type, size and dimension checks shared by every image upload. Returns an error
+  // message, or null if the file is acceptable.
+  const validateUploadFile = async (
+    file: File,
+    spec: ImageSpec,
+    allowedMimeTypes: string[],
+    formatsLabel: string,
+    maxSize: number,
+  ): Promise<string | null> => {
+    if (!allowedMimeTypes.includes(file.type.toLowerCase())) {
+      return `${spec.label} must be ${formatsLabel}.`
     }
-    const dimensionCheck = await validateImageDimensions(file, IMAGE_SPECS.landscapeMockup)
-    if (!dimensionCheck.ok) {
-      setErrors((prev) => ({ ...prev, landscapeMockup: dimensionCheck.error }))
-      return
+    if (file.size > maxSize) {
+      return `${spec.label} must be ${Math.round(maxSize / (1024 * 1024))}MB or smaller.`
     }
-    setValues((prev) => ({ ...prev, landscapeMockupPreview: preview }))
-    setErrors((prev) => ({ ...prev, landscapeMockup: undefined }))
+    const dimensionCheck = await validateImageDimensions(file, spec)
+    return dimensionCheck.ok ? null : dimensionCheck.error
   }
 
-  const handleWebsiteMockupChange = async (file: File | null, preview: string | null) => {
+  // Landscape, website and footer mockups: a File uploads/replaces, null removes.
+  const handleSimpleMockupChange = async (
+    field: 'landscapeMockup' | 'websiteMockup' | 'footerMockup',
+    file: File | null,
+  ) => {
+    const previewKey = `${field}Preview` as const
     if (!file) {
-      setValues((prev) => ({ ...prev, websiteMockupPreview: preview }))
-      setErrors((prev) => ({ ...prev, websiteMockup: undefined }))
+      setValues((prev) => ({ ...prev, [previewKey]: null }))
+      setErrors((prev) => ({ ...prev, [field]: undefined }))
       return
     }
-    const dimensionCheck = await validateImageDimensions(file, IMAGE_SPECS.websiteMockup)
-    if (!dimensionCheck.ok) {
-      setErrors((prev) => ({ ...prev, websiteMockup: dimensionCheck.error }))
+    const error = await validateUploadFile(
+      file,
+      IMAGE_SPECS[field],
+      MEDIA_UPLOAD_MIME_TYPES,
+      MEDIA_UPLOAD_FORMATS_LABEL,
+      MAX_MEDIA_ASSET_SIZE,
+    )
+    if (error) {
+      setErrors((prev) => ({ ...prev, [field]: error }))
       return
     }
-    setValues((prev) => ({ ...prev, websiteMockupPreview: preview }))
-    setErrors((prev) => ({ ...prev, websiteMockup: undefined }))
+    try {
+      const preview = await readFileAsDataURL(file)
+      setValues((prev) => ({ ...prev, [previewKey]: preview }))
+      setErrors((prev) => ({ ...prev, [field]: undefined }))
+    } catch (error) {
+      setErrors((prev) => ({
+        ...prev,
+        [field]: error instanceof Error ? error.message : `Failed to process ${IMAGE_SPECS[field].label.toLowerCase()}.`,
+      }))
+    }
   }
 
-  const handleFooterMockupChange = async (file: File | null, preview: string | null) => {
-    if (!file) {
-      setValues((prev) => ({ ...prev, footerMockupPreview: preview }))
-      setErrors((prev) => ({ ...prev, footerMockup: undefined }))
-      return
-    }
-    const dimensionCheck = await validateImageDimensions(file, IMAGE_SPECS.footerMockup)
-    if (!dimensionCheck.ok) {
-      setErrors((prev) => ({ ...prev, footerMockup: dimensionCheck.error }))
-      return
-    }
-    setValues((prev) => ({ ...prev, footerMockupPreview: preview }))
-    setErrors((prev) => ({ ...prev, footerMockup: undefined }))
-  }
+  const handleLandscapeMockupChange = (file: File | null) => handleSimpleMockupChange('landscapeMockup', file)
+  const handleWebsiteMockupChange = (file: File | null) => handleSimpleMockupChange('websiteMockup', file)
+  const handleFooterMockupChange = (file: File | null) => handleSimpleMockupChange('footerMockup', file)
 
   const handleWebsiteVisibilityToggle = () => {
     setValues((prev) => ({
@@ -409,47 +427,22 @@ const ProjectFormModal = ({
     }))
   }
 
-  const handleThumbnailChange = async (file: File | null) => {
-    if (!file) {
-      setValues((prev) => ({
-        ...prev,
-        thumbnailFile: null,
-        thumbnailPreview: initialProject?.thumbnailUrl ?? null,
-      }))
+  // `file` is always a real upload — a cancelled file picker is ignored by the step
+  // component, so it can never wipe the current image.
+  const handleThumbnailChange = async (file: File) => {
+    const error = await validateUploadFile(
+      file,
+      IMAGE_SPECS.thumbnail,
+      ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'],
+      'a JPG, PNG, or WebP image',
+      MAX_THUMBNAIL_SIZE,
+    )
+    if (error) {
+      fileInputResetToken.current += 1
       setErrors((prev) => ({
         ...prev,
-        thumbnail: undefined,
+        thumbnail: error,
       }))
-      fileInputResetToken.current += 1
-      return
-    }
-
-    const mime = file.type.toLowerCase()
-    if (!['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(mime)) {
-      setErrors((prev) => ({
-        ...prev,
-        thumbnail: 'Thumbnail must be a JPG, PNG, or WebP image.',
-      }))
-      fileInputResetToken.current += 1
-      return
-    }
-
-    if (file.size > MAX_THUMBNAIL_SIZE) {
-      setErrors((prev) => ({
-        ...prev,
-        thumbnail: 'Thumbnail must be 2MB or smaller.',
-      }))
-      fileInputResetToken.current += 1
-      return
-    }
-
-    const dimensionCheck = await validateImageDimensions(file, IMAGE_SPECS.thumbnail)
-    if (!dimensionCheck.ok) {
-      setErrors((prev) => ({
-        ...prev,
-        thumbnail: dimensionCheck.error,
-      }))
-      fileInputResetToken.current += 1
       return
     }
 
@@ -485,9 +478,6 @@ const ProjectFormModal = ({
     fileInputResetToken.current += 1
   }
 
-  const getMediaFieldLabel = (field: MediaFieldKey) =>
-    field === 'clientMockup' ? 'Client project mockup' : 'Branding mockup'
-
   const bumpMediaInputResetToken = (field: MediaFieldKey) => {
     if (field === 'clientMockup') {
       clientMockupInputResetToken.current += 1
@@ -498,55 +488,22 @@ const ProjectFormModal = ({
     }
   }
 
-  const handleMediaAssetChange = async (field: MediaFieldKey, file: File | null) => {
-    if (!file) {
-      setValues((prev) => {
-        if (field === 'clientMockup') {
-          return { ...prev, clientMockupFile: null, clientMockupPreview: initialProject?.clientMockupUrl ?? null }
-        }
-        if (field === 'brandingMockup') {
-          return { ...prev, brandingMockupFile: null, brandingMockupPreview: initialProject?.brandingMockupUrl ?? null }
-        }
-        return {
-          ...prev,
-          brandingMockupSecondaryFile: null,
-          brandingMockupSecondaryPreview: initialProject?.brandingMockupSecondaryUrl ?? null,
-        }
-      })
+  // As with the thumbnail, `file` is always a real upload; removal goes through
+  // handleMediaAssetRemove.
+  const handleMediaAssetChange = async (field: MediaFieldKey, file: File) => {
+    const error = await validateUploadFile(
+      file,
+      IMAGE_SPECS[field],
+      MEDIA_UPLOAD_MIME_TYPES,
+      MEDIA_UPLOAD_FORMATS_LABEL,
+      MAX_MEDIA_ASSET_SIZE,
+    )
+    if (error) {
+      bumpMediaInputResetToken(field)
       setErrors((prev) => ({
         ...prev,
-        [field]: undefined,
+        [field]: error,
       }))
-      bumpMediaInputResetToken(field)
-      return
-    }
-
-    const mime = file.type.toLowerCase()
-    if (!MEDIA_UPLOAD_MIME_TYPES.includes(mime)) {
-      setErrors((prev) => ({
-        ...prev,
-        [field]: `${getMediaFieldLabel(field)} must be PNG, JPG, or GIF.`,
-      }))
-      bumpMediaInputResetToken(field)
-      return
-    }
-
-    if (file.size > MAX_MEDIA_ASSET_SIZE) {
-      setErrors((prev) => ({
-        ...prev,
-        [field]: `${getMediaFieldLabel(field)} must be 2MB or smaller.`,
-      }))
-      bumpMediaInputResetToken(field)
-      return
-    }
-
-    const dimensionCheck = await validateImageDimensions(file, IMAGE_SPECS[field])
-    if (!dimensionCheck.ok) {
-      setErrors((prev) => ({
-        ...prev,
-        [field]: dimensionCheck.error,
-      }))
-      bumpMediaInputResetToken(field)
       return
     }
 
@@ -568,7 +525,7 @@ const ProjectFormModal = ({
     } catch (error) {
       setErrors((prev) => ({
         ...prev,
-        [field]: error instanceof Error ? error.message : `Failed to process ${getMediaFieldLabel(field).toLowerCase()}.`,
+        [field]: error instanceof Error ? error.message : `Failed to process ${IMAGE_SPECS[field].label.toLowerCase()}.`,
       }))
       bumpMediaInputResetToken(field)
     }
@@ -722,6 +679,8 @@ const ProjectFormModal = ({
 
     if (!trimmedUrl) {
       nextErrors.websiteUrl = 'Website URL is required.'
+    } else if (!normalizeWebsiteUrl(trimmedUrl)) {
+      nextErrors.websiteUrl = 'Enter a valid website URL, e.g. https://example.com.'
     }
 
     if (!trimmedTitle) {
@@ -739,6 +698,16 @@ const ProjectFormModal = ({
     () => values.keywords.length >= MAX_KEYWORDS,
     [values.keywords.length],
   )
+
+  // A mockup counts as a fresh upload unless it is still the saved image — either its
+  // original URL or the data URL the edit-mode preload swapped in for it.
+  const isFreshMockup = (
+    key: 'landscapeMockupPreview' | 'websiteMockupPreview' | 'footerMockupPreview',
+    originalUrl: string | null | undefined,
+  ) => {
+    const preview = values[key]
+    return preview !== originalUrl && preview !== preloadedPreviews.current[key]
+  }
 
   // Re-validates already-loaded previews (data URLs or remote URLs) before advancing
   // a step or submitting. Catches off-spec images for newly selected files while
@@ -872,13 +841,13 @@ const ProjectFormModal = ({
           key: 'landscapeMockup',
           preview: values.landscapeMockupPreview,
           spec: IMAGE_SPECS.landscapeMockup,
-          isFreshUpload: values.landscapeMockupPreview !== initialProject?.landscapeMockupUrl,
+          isFreshUpload: isFreshMockup('landscapeMockupPreview', initialProject?.landscapeMockupUrl),
         },
         {
           key: 'websiteMockup',
           preview: values.websiteMockupPreview,
           spec: IMAGE_SPECS.websiteMockup,
-          isFreshUpload: values.websiteMockupPreview !== initialProject?.websiteMockupUrl,
+          isFreshUpload: isFreshMockup('websiteMockupPreview', initialProject?.websiteMockupUrl),
         },
       ])
       const merged = { ...mockupErrors, ...dimErrors }
@@ -907,7 +876,7 @@ const ProjectFormModal = ({
           key: 'footerMockup',
           preview: values.footerMockupPreview,
           spec: IMAGE_SPECS.footerMockup,
-          isFreshUpload: values.footerMockupPreview !== initialProject?.footerMockupUrl,
+          isFreshUpload: isFreshMockup('footerMockupPreview', initialProject?.footerMockupUrl),
         },
       ])
       const merged = { ...testimonialErrors, ...dimErrors }
@@ -957,19 +926,19 @@ const ProjectFormModal = ({
         key: 'landscapeMockup',
         preview: values.landscapeMockupPreview,
         spec: IMAGE_SPECS.landscapeMockup,
-        isFreshUpload: values.landscapeMockupPreview !== initialProject?.landscapeMockupUrl,
+        isFreshUpload: isFreshMockup('landscapeMockupPreview', initialProject?.landscapeMockupUrl),
       },
       {
         key: 'websiteMockup',
         preview: values.websiteMockupPreview,
         spec: IMAGE_SPECS.websiteMockup,
-        isFreshUpload: values.websiteMockupPreview !== initialProject?.websiteMockupUrl,
+        isFreshUpload: isFreshMockup('websiteMockupPreview', initialProject?.websiteMockupUrl),
       },
       {
         key: 'footerMockup',
         preview: values.footerMockupPreview,
         spec: IMAGE_SPECS.footerMockup,
-        isFreshUpload: values.footerMockupPreview !== initialProject?.footerMockupUrl,
+        isFreshUpload: isFreshMockup('footerMockupPreview', initialProject?.footerMockupUrl),
       },
     ])
     const allErrors: Partial<Record<FieldErrorKey, string>> = {
@@ -982,11 +951,22 @@ const ProjectFormModal = ({
     }
 
     if (Object.values(allErrors).some(Boolean)) {
+      // Take the user straight to the first step that has a problem, so the inline
+      // field messages are visible instead of just a generic banner on the preview.
+      const stepFields: FieldErrorKey[][] = [
+        ['title', 'year', 'category', 'shortDescription', 'thumbnail', 'keywords'],
+        ['overviewDescription', 'scopeOfWork', 'industries'],
+        ['clientMockup', 'brandingMockup', 'brandingMockupSecondary', 'badgeName', 'brandTitle', 'brandDescription'],
+        ['landscapeMockup', 'websiteMockup', 'websiteUrl', 'websiteTitle', 'websiteDescription'],
+        ['testimonialFeedback', 'testimonialClientName', 'testimonialDesignation', 'footerMockup'],
+      ]
+      const firstInvalidStep = stepFields.findIndex((keys) => keys.some((key) => allErrors[key]))
       setErrors(allErrors)
+      if (firstInvalidStep >= 0) setActiveStepIndex(firstInvalidStep)
       setFormError(
-        dimErrors && Object.keys(dimErrors).length > 0
-          ? 'One or more images do not meet the required dimensions. Please go back and re-upload.'
-          : 'Some required fields are missing. Please go back and fix them.',
+        Object.keys(dimErrors).length > 0
+          ? 'One or more images do not meet the required dimensions. Please re-upload them.'
+          : 'Some required fields are missing or invalid. Please fix them and continue.',
       )
       return
     }
@@ -1021,7 +1001,7 @@ const ProjectFormModal = ({
         landscapeMockupDataUrl: values.landscapeMockupPreview ?? '',
         websiteMockupDataUrl: values.websiteMockupPreview ?? '',
         footerMockupDataUrl: values.footerMockupPreview ?? '',
-        websiteUrl: values.websiteUrl.trim(),
+        websiteUrl: normalizeWebsiteUrl(values.websiteUrl) ?? '',
         websiteTitle: values.websiteTitle.trim(),
         websiteDescription: values.websiteDescription.trim(),
         isWebsiteEnabled: values.isWebsiteEnabled,
@@ -1196,7 +1176,12 @@ const ProjectFormModal = ({
                 values={values}
                 onFieldChange={handleFieldChange}
                 onFooterMockupChange={handleFooterMockupChange}
-                errors={{ footerMockup: errors.footerMockup }}
+                errors={{
+                  testimonialFeedback: errors.testimonialFeedback,
+                  testimonialClientName: errors.testimonialClientName,
+                  testimonialDesignation: errors.testimonialDesignation,
+                  footerMockup: errors.footerMockup,
+                }}
               />
             ) : null}
 

@@ -21,9 +21,12 @@ type ProjectDetailsStepProps = {
     value: ProjectDetailsFormValues[K],
   ) => void
   onKeywordsToggle: (keyword: string) => void
-  onThumbnailChange: (file: File | null) => void
+  onThumbnailChange: (file: File) => void
   onThumbnailRemove: () => void
 }
+
+const FieldError = ({ message }: { message?: string }) =>
+  message ? <p className="text-xs text-error">{message}</p> : null
 
 const Step1 = ({
   values,
@@ -70,8 +73,11 @@ const Step1 = ({
   const [isDraggingThumbnail, setIsDraggingThumbnail] = useState(false)
 
   const handleThumbnailInput = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0] ?? null
-    onThumbnailChange(file)
+    const file = event.target.files?.[0]
+    // Clear the input so picking the same file again still fires onChange.
+    event.target.value = ''
+    // No file means the picker was cancelled — keep the current thumbnail.
+    if (file) onThumbnailChange(file)
   }
 
   const handleThumbnailDrop = (event: DragEvent<HTMLDivElement>) => {
@@ -144,6 +150,7 @@ const Step1 = ({
                   : 'border border-border/50 focus:border-accent/60 focus:ring-2 focus:ring-accent/15',
               ].join(' ')}
             />
+            <FieldError message={errors.title} />
           </div>
 
           <div className="space-y-2">
@@ -170,6 +177,7 @@ const Step1 = ({
                 </option>
               ))}
             </select>
+            <FieldError message={errors.category} />
           </div>
 
           <div className="space-y-2">
@@ -194,6 +202,7 @@ const Step1 = ({
                 </option>
               ))}
             </select>
+            <FieldError message={errors.year} />
           </div>
         </div>
 
@@ -225,8 +234,8 @@ const Step1 = ({
                   : 'border border-border/50 focus:border-accent/60 focus:ring-2 focus:ring-accent/15',
               ].join(' ')}
             />
-            <div className="flex items-center justify-between text-xs text-text-muted">
-              <span />
+            <div className="flex items-center justify-between gap-3 text-xs text-text-muted">
+              {errors.shortDescription ? <p className="text-error">{errors.shortDescription}</p> : <span />}
               <p>
                 {descriptionLength}/{MAX_DESCRIPTION_LENGTH}
               </p>
@@ -339,6 +348,8 @@ const Step1 = ({
                 )}
               </div>
 
+              <FieldError message={errors.keywords} />
+
               {isKeywordLimitReached ? (
                 <p className="text-xs text-text-muted">
                   You’ve reached the limit of {MAX_KEYWORDS} keywords for this project.
@@ -355,7 +366,7 @@ const Step1 = ({
               Thumbnail image <span className="text-danger">*</span>
             </p>
             <p className="text-xs text-text-muted">
-              Upload a 2MB JPG or PNG at 757×464px (≈1.63:1). This preview appears in the portfolio grid.
+              Upload a JPG, PNG, or WebP up to 2MB at 757×464px (≈1.63:1). This preview appears in the portfolio grid.
             </p>
           </div>
           <div
@@ -428,7 +439,7 @@ const Step1 = ({
                   <p className="text-sm font-medium text-text-secondary">
                     Drag & drop or click to upload
                   </p>
-                  <p className="text-xs text-text-muted">PNG or JPG up to 2MB · 757×464px (≈1.63:1)</p>
+                  <p className="text-xs text-text-muted">PNG, JPG, or WebP up to 2MB · 757×464px (≈1.63:1)</p>
                 </div>
                 <label
                   htmlFor="project-thumbnail"
@@ -447,9 +458,7 @@ const Step1 = ({
               onChange={handleThumbnailInput}
             />
           </div>
-          {errors.thumbnail ? (
-            <p className="mt-2 text-xs text-danger">{errors.thumbnail}</p>
-          ) : null}
+          <FieldError message={errors.thumbnail} />
         </div>
       </div>
     </div>

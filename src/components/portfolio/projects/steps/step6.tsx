@@ -1,4 +1,4 @@
-import type { ProjectDetailsFormValues } from '../types'
+import { normalizeWebsiteUrl, type ProjectDetailsFormValues } from '../types'
 
 type PreviewStepProps = {
   values: ProjectDetailsFormValues
@@ -53,7 +53,7 @@ const Step6 = ({ values }: PreviewStepProps) => {
   const websiteDescription =
     values.websiteDescription.trim() ||
     'We aimed to modernise the brand to increase awareness, with a subtle nod to its previous logo.'
-  const websiteUrl = values.websiteUrl.trim()
+  const websiteUrl = normalizeWebsiteUrl(values.websiteUrl)
   const isWebsiteEnabled = values.isWebsiteEnabled && Boolean(websiteUrl)
   const testimonialText =
     values.testimonialFeedback.trim() ||
@@ -334,11 +334,8 @@ const Step6 = ({ values }: PreviewStepProps) => {
                 type="button"
                 disabled={!isWebsiteEnabled}
                 onClick={() => {
-                  if (!isWebsiteEnabled) return
-                  const targetUrl = websiteUrl.startsWith('http')
-                    ? websiteUrl
-                    : `https://${websiteUrl}`
-                  window.open(targetUrl, '_blank', 'noopener,noreferrer')
+                  if (!isWebsiteEnabled || !websiteUrl) return
+                  window.open(websiteUrl, '_blank', 'noopener,noreferrer')
                 }}
                 className={[
                   'flex w-auto items-center justify-center gap-4 rounded-full px-[4.6rem] py-[1.3rem] text-sm font-semibold text-white transition',

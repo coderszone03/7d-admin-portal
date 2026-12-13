@@ -146,6 +146,26 @@ export const MEDIA_UPLOAD_MIME_TYPES = [
   'image/webp',
 ]
 
+export const MEDIA_UPLOAD_FORMATS_LABEL = 'PNG, JPG, GIF, or WebP'
+
+// Returns an absolute http(s) URL for user-entered website input, or null if it
+// isn't a usable web address. Bare domains ("example.com") get https:// prepended.
+// Anything else (javascript:, data:, relative paths) is rejected so it can never be
+// used as an href, iframe src, or window.open target.
+export const normalizeWebsiteUrl = (raw: string): string | null => {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  const candidate = /^[a-z][a-z\d+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`
+  try {
+    const url = new URL(candidate)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+    if (!url.hostname.includes('.') && url.hostname !== 'localhost') return null
+    return url.href
+  } catch {
+    return null
+  }
+}
+
 export const getCategoryLabel = (value: ProjectCategoryValue) => {
   const match = PROJECT_CATEGORY_OPTIONS.find((option) => option.value === value)
   return match ? match.label : value

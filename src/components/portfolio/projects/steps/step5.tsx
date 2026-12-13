@@ -1,4 +1,4 @@
-import { useCallback, type ChangeEvent } from 'react'
+import type { ChangeEvent, DragEvent } from 'react'
 import { MEDIA_UPLOAD_MIME_TYPES, type ProjectDetailsFormValues } from '../types'
 
 const MEDIA_ACCEPT = MEDIA_UPLOAD_MIME_TYPES.join(',')
@@ -8,8 +8,12 @@ type TestimonialFooterStepProps = {
   onFieldChange: <
     K extends 'testimonialFeedback' | 'testimonialClientName' | 'testimonialDesignation',
   >(field: K, value: ProjectDetailsFormValues[K]) => void
-  onFooterMockupChange: (file: File | null, preview: string | null) => void
+  /** A File uploads/replaces the footer strip; null removes it. */
+  onFooterMockupChange: (file: File | null) => void
   errors?: {
+    testimonialFeedback?: string
+    testimonialClientName?: string
+    testimonialDesignation?: string
     footerMockup?: string
   }
 }
@@ -23,24 +27,28 @@ const Step5 = ({
   const { testimonialFeedback, testimonialClientName, testimonialDesignation, footerMockupPreview } =
     values
 
-  const handleFooterMockupChange = useCallback(
-    (event: ChangeEvent<HTMLInputElement>) => {
-      const file = event.target.files?.[0]
-      if (!file) {
-        onFooterMockupChange(null, null)
-        return
-      }
-      const reader = new FileReader()
-      reader.onload = () => {
-        onFooterMockupChange(
-          file,
-          typeof reader.result === 'string' ? reader.result : null,
-        )
-      }
-      reader.readAsDataURL(file)
-    },
-    [onFooterMockupChange],
-  )
+  const handleFooterMockupChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    // Clear the input so re-selecting the same file still fires onChange.
+    event.target.value = ''
+    // No file means the picker was cancelled — keep the current image.
+    if (file) onFooterMockupChange(file)
+  }
+
+  const handleFooterMockupDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    const file = event.dataTransfer.files?.[0]
+    if (file) onFooterMockupChange(file)
+  }
+
+  const inputClass = (hasError: boolean, base: string) =>
+    [
+      base,
+      'rounded-2xl border bg-background/40 text-sm text-text-secondary outline-none transition',
+      hasError
+        ? 'border-error/60 focus:border-error focus:ring-2 focus:ring-error/30'
+        : 'border-border/50 focus:border-accent/60 focus:ring-2 focus:ring-accent/15',
+    ].join(' ')
 
   return (
     <div className="space-y-6 pb-16">
@@ -62,7 +70,7 @@ const Step5 = ({
         <div className="space-y-3">
           <div className="space-y-1">
             <label htmlFor="testimonial-feedback" className="text-xs font-medium text-text-secondary">
-              Feedback
+              Feedback <span className="text-danger">*</span>
             </label>
             <textarea
               id="testimonial-feedback"
@@ -70,35 +78,44 @@ const Step5 = ({
               onChange={(event) => onFieldChange('testimonialFeedback', event.target.value)}
               placeholder="“Seven Design helped us launch a cohesive brand system that lifted conversions and internal confidence.”"
               rows={3}
-              className="w-full rounded-2xl border border-border/50 bg-background/40 px-3 py-2 text-sm text-text-secondary outline-none transition focus:border-accent/60 focus:ring-2 focus:ring-accent/15"
+              className={inputClass(Boolean(errors?.testimonialFeedback), 'w-full px-3 py-2')}
             />
+            {errors?.testimonialFeedback ? (
+              <p className="text-[11px] text-error">{errors.testimonialFeedback}</p>
+            ) : null}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <label htmlFor="testimonial-client-name" className="text-xs font-medium text-text-secondary">
-                Client name
+                Client name <span className="text-danger">*</span>
               </label>
               <input
                 id="testimonial-client-name"
                 value={testimonialClientName}
                 onChange={(event) => onFieldChange('testimonialClientName', event.target.value)}
                 placeholder="e.g. Priya Menon"
-                className="h-10 w-full rounded-2xl border border-border/50 bg-background/40 px-3 text-sm text-text-secondary outline-none transition focus:border-accent/60 focus:ring-2 focus:ring-accent/15"
+                className={inputClass(Boolean(errors?.testimonialClientName), 'h-10 w-full px-3')}
               />
+              {errors?.testimonialClientName ? (
+                <p className="text-[11px] text-error">{errors.testimonialClientName}</p>
+              ) : null}
             </div>
 
             <div className="space-y-1">
               <label htmlFor="testimonial-designation" className="text-xs font-medium text-text-secondary">
-                Designation
+                Designation <span className="text-danger">*</span>
               </label>
               <input
                 id="testimonial-designation"
                 value={testimonialDesignation}
                 onChange={(event) => onFieldChange('testimonialDesignation', event.target.value)}
                 placeholder="e.g. VP of Marketing, Lumen Health"
-                className="h-10 w-full rounded-2xl border border-border/50 bg-background/40 px-3 text-sm text-text-secondary outline-none transition focus:border-accent/60 focus:ring-2 focus:ring-accent/15"
+                className={inputClass(Boolean(errors?.testimonialDesignation), 'h-10 w-full px-3')}
               />
+              {errors?.testimonialDesignation ? (
+                <p className="text-[11px] text-error">{errors.testimonialDesignation}</p>
+              ) : null}
             </div>
           </div>
         </div>
@@ -106,13 +123,15 @@ const Step5 = ({
 
       <div className="space-y-3 rounded-2xl border border-border/45 bg-background/25 p-4">
         <div className="space-y-1">
-          <p className="text-xs font-medium uppercase tracking-[0.18em] text-text-muted">Footer brand mockup</p>
+          <p className="text-xs font-medium uppercase tracking-[0.18em] text-text-muted">Footer brand mockup <span className="text-danger">*</span></p>
           <p className="text-[11px] text-text-muted">
             Add a thin footer strip or brand bar used across the case study (logos, partner marks, or brand lockups).
           </p>
         </div>
 
         <div
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={handleFooterMockupDrop}
           className={[
             'relative flex flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed bg-background/30 p-4 text-center transition',
             footerMockupPreview ? 'border-border/40 bg-background/40' : 'border-border/55 hover:border-accent/50',
@@ -129,7 +148,7 @@ const Step5 = ({
               <div className="flex items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => onFooterMockupChange(null, null)}
+                  onClick={() => onFooterMockupChange(null)}
                   className="inline-flex items-center rounded-xl border border-border/60 px-3 py-1.5 text-xs font-semibold text-text-secondary transition hover:border-error/70 hover:text-error"
                 >
                   Remove
@@ -152,7 +171,7 @@ const Step5 = ({
                 </span>
                 <p className="text-sm font-medium text-text-secondary">Upload a footer brand strip</p>
                 <p className="text-xs text-text-muted">
-                  PNG or JPG up to 2MB. Required: 408×280px (≈1.46:1).
+                  PNG, JPG, GIF, or WebP up to 2MB. Required: 408×280px (≈1.46:1).
                 </p>
               </div>
               <label
