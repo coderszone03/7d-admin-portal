@@ -4,28 +4,25 @@ import { useAppDispatch, useAppSelector } from '../app/hooks'
 import Sidebar from '../components/navigation/Sidebar'
 import TopNav from '../components/navigation/TopNav'
 import { logout, selectIsAuthenticated } from '../features/auth/authSlice'
-import { AUTH_COOKIE_KEY, AUTH_COOKIE_MAX_AGE_MINUTES } from '../features/auth/constants'
-import { getCookie } from '../lib/utils/cookies'
+import { AUTH_IDLE_TIMEOUT_MINUTES, AUTH_IDLE_WARNING_SECONDS } from '../features/auth/constants'
+import {
+  IDLE_TIMEOUT_MS,
+  getLastActivity,
+  hasSessionCookie,
+  touchSession,
+} from '../features/auth/session'
 
-// Idle timeout is 15 minutes and independent of cookie expiry.
-const IDLE_TIMEOUT_MS = 15 * 60 * 1000
-const IDLE_WARNING_DURATION_MS = 30 * 1000
+const IDLE_WARNING_DURATION_MS = AUTH_IDLE_WARNING_SECONDS * 1000
+// How often the session state is re-checked. Checking against wall-clock timestamps
+// (rather than relying on one long setTimeout) stays correct after the laptop sleeps
+// or the tab is throttled in the background.
+const SESSION_CHECK_INTERVAL_MS = 1000
+// Activity events fire constantly (mousemove, scroll); renewing the session at most
+// this often is plenty given a 15-minute window.
+const ACTIVITY_THROTTLE_MS = 10 * 1000
+const ACTIVITY_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'scroll', 'touchstart'] as const
 
-const formatSessionTimeoutLabel = (minutes: number) => {
-  if (minutes % (24 * 60) === 0) {
-    const days = minutes / (24 * 60)
-    return `${days} day${days > 1 ? 's' : ''}`
-  }
-
-  if (minutes % 60 === 0) {
-    const hours = minutes / 60
-    return `${hours} hour${hours > 1 ? 's' : ''}`
-  }
-
-  return `${minutes} minute${minutes > 1 ? 's' : ''}`
-}
-
-const SESSION_TIMEOUT_LABEL = formatSessionTimeoutLabel(AUTH_COOKIE_MAX_AGE_MINUTES)
+const SESSION_TIMEOUT_LABEL = `${AUTH_IDLE_TIMEOUT_MINUTES} minutes of inactivity`
 
 const DashboardLayout = () => {
   const dispatch = useAppDispatch()
@@ -36,8 +33,7 @@ const DashboardLayout = () => {
   const [isIdleWarningOpen, setIsIdleWarningOpen] = useState(false)
   const [isMobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const expiryHandledRef = useRef(false)
-  const idleTimeoutRef = useRef<number | null>(null)
-  const idleWarningTimeoutRef = useRef<number | null>(null)
+  const isIdleWarningOpenRef = useRef(false)
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -46,66 +42,76 @@ const DashboardLayout = () => {
     }
   }, [isAuthenticated])
 
+  // Sliding 15-minute idle session, shared across tabs:
+  //  - any interaction (in any tab) renews the cookie and the shared last-activity time
+  //  - every tab compares "now" with that shared time, so working in one tab keeps
+  //    the others alive instead of an idle tab logging everyone out
+  //  - 30s before the cut-off a warning lets the user stay signed in
   useEffect(() => {
     if (!isAuthenticated) {
       return
     }
 
-    const resetIdleTimers = () => {
-      if (idleTimeoutRef.current !== null) {
-        window.clearTimeout(idleTimeoutRef.current)
-      }
-      if (idleWarningTimeoutRef.current !== null) {
-        window.clearTimeout(idleWarningTimeoutRef.current)
-      }
+    const expireSession = () => {
+      if (expiryHandledRef.current) return
+      expiryHandledRef.current = true
+      isIdleWarningOpenRef.current = false
       setIsIdleWarningOpen(false)
-
-      idleTimeoutRef.current = window.setTimeout(() => {
-        setIsIdleWarningOpen(true)
-
-        idleWarningTimeoutRef.current = window.setTimeout(() => {
-          handleIdleLogout()
-        }, IDLE_WARNING_DURATION_MS)
-      }, IDLE_TIMEOUT_MS - IDLE_WARNING_DURATION_MS)
+      setSessionExpired(true)
+      dispatch(logout())
     }
 
-    const activityEvents = ['mousemove', 'keydown', 'click', 'scroll', 'visibilitychange'] as const
+    const checkSession = () => {
+      // Cookie gone: it expired (idle / browser closed), the user logged out in
+      // another tab, or the API rejected the token.
+      if (!hasSessionCookie()) {
+        expireSession()
+        return
+      }
+      const lastActivity = getLastActivity() ?? Date.now()
+      const remaining = lastActivity + IDLE_TIMEOUT_MS - Date.now()
+      if (remaining <= 0) {
+        expireSession()
+        return
+      }
+      const shouldWarn = remaining <= IDLE_WARNING_DURATION_MS
+      if (shouldWarn !== isIdleWarningOpenRef.current) {
+        isIdleWarningOpenRef.current = shouldWarn
+        setIsIdleWarningOpen(shouldWarn)
+      }
+    }
 
-    activityEvents.forEach((eventName) => {
-      window.addEventListener(eventName, resetIdleTimers)
+    let lastTouch = 0
+    const handleActivity = () => {
+      // While the warning is up, only an explicit "Stay logged in" renews the session.
+      if (isIdleWarningOpenRef.current) return
+      const now = Date.now()
+      if (now - lastTouch < ACTIVITY_THROTTLE_MS) return
+      lastTouch = now
+      touchSession()
+    }
+
+    // Capture phase on document so scrolls inside inner containers (e.g. <main>)
+    // count too — scroll events don't bubble up to window.
+    ACTIVITY_EVENTS.forEach((eventName) => {
+      document.addEventListener(eventName, handleActivity, { capture: true, passive: true })
     })
+    // Re-check immediately when the tab becomes visible again (e.g. after sleep).
+    document.addEventListener('visibilitychange', checkSession)
 
-    resetIdleTimers()
+    // Opening the dashboard counts as activity — unless the session already lapsed.
+    checkSession()
+    if (!expiryHandledRef.current) {
+      touchSession()
+      lastTouch = Date.now()
+    }
+    const interval = window.setInterval(checkSession, SESSION_CHECK_INTERVAL_MS)
 
     return () => {
-      activityEvents.forEach((eventName) => {
-        window.removeEventListener(eventName, resetIdleTimers)
+      ACTIVITY_EVENTS.forEach((eventName) => {
+        document.removeEventListener(eventName, handleActivity, { capture: true })
       })
-      if (idleTimeoutRef.current !== null) {
-        window.clearTimeout(idleTimeoutRef.current)
-      }
-      if (idleWarningTimeoutRef.current !== null) {
-        window.clearTimeout(idleWarningTimeoutRef.current)
-      }
-    }
-  }, [isAuthenticated])
-
-  useEffect(() => {
-    if (!isAuthenticated) {
-      return
-    }
-
-    const interval = window.setInterval(() => {
-      const cookieExists = Boolean(getCookie(AUTH_COOKIE_KEY))
-
-      if (!cookieExists && !expiryHandledRef.current) {
-        expiryHandledRef.current = true
-        setSessionExpired(true)
-        dispatch(logout())
-      }
-    }, 5000)
-
-    return () => {
+      document.removeEventListener('visibilitychange', checkSession)
       window.clearInterval(interval)
     }
   }, [dispatch, isAuthenticated])
@@ -126,10 +132,13 @@ const DashboardLayout = () => {
   }
 
   const handleIdleStayLoggedIn = () => {
+    touchSession()
+    isIdleWarningOpenRef.current = false
     setIsIdleWarningOpen(false)
   }
 
   const handleIdleLogout = () => {
+    isIdleWarningOpenRef.current = false
     setIsIdleWarningOpen(false)
     dispatch(logout())
   }

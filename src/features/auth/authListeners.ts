@@ -1,23 +1,20 @@
 import { createListenerMiddleware } from '@reduxjs/toolkit'
-import { deleteCookie, setCookie } from '../../lib/utils/cookies'
-import { AUTH_COOKIE_KEY, AUTH_COOKIE_MAX_AGE_MINUTES } from './constants'
 import { loginSuccess, logout } from './authSlice'
+import { endSession, startSession } from './session'
 
 const authListenerMiddleware = createListenerMiddleware()
 
 authListenerMiddleware.startListening({
   actionCreator: loginSuccess,
   effect: async (action) => {
-    setCookie(AUTH_COOKIE_KEY, JSON.stringify(action.payload), {
-      minutes: AUTH_COOKIE_MAX_AGE_MINUTES,
-    })
+    startSession(JSON.stringify(action.payload))
   },
 })
 
 authListenerMiddleware.startListening({
   actionCreator: logout,
   effect: async () => {
-    deleteCookie(AUTH_COOKIE_KEY)
+    endSession()
   },
 })
 
