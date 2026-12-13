@@ -1,4 +1,4 @@
-import { normalizeWebsiteUrl, type ProjectDetailsFormValues } from '../types'
+import { IMAGE_SPECS, normalizeWebsiteUrl, type ProjectDetailsFormValues } from '../types'
 
 type PreviewStepProps = {
   values: ProjectDetailsFormValues
@@ -170,7 +170,8 @@ const Step6 = ({ values }: PreviewStepProps) => {
               <img
                 src={clientMockupSrc}
                 alt="Client mockup preview"
-                className="h-[420px] w-full object-cover"
+                className="block w-full object-cover"
+                style={{ aspectRatio: `${IMAGE_SPECS.clientMockup.width} / ${IMAGE_SPECS.clientMockup.height}` }}
               />
             </div>
           </div>
@@ -245,7 +246,7 @@ const Step6 = ({ values }: PreviewStepProps) => {
             <img
               src={landscapeMockupSrc}
               alt="Landscape mockup preview"
-              className="w-full object-cover"
+              className="block w-full object-cover"
             />
           </div>
 
@@ -280,7 +281,7 @@ const Step6 = ({ values }: PreviewStepProps) => {
                   <img
                     src={websiteMockupSrc}
                     alt="Website mockup preview"
-                    className=" w-full object-cover "
+                    className="block w-full object-cover"
                   />
                 </div>
               </div>
@@ -399,7 +400,7 @@ const Step6 = ({ values }: PreviewStepProps) => {
           <img
             src={footerMockupSrc}
             alt="Footer brand mockup preview"
-            className=" w-full object-cover h-50"
+            className="block w-full object-cover"
           />
         </div>
     </div>

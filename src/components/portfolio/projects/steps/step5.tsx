@@ -1,5 +1,6 @@
 import type { ChangeEvent, DragEvent } from 'react'
-import { MEDIA_UPLOAD_MIME_TYPES, type ProjectDetailsFormValues } from '../types'
+import ImageUploadPreview from './ImageUploadPreview'
+import { IMAGE_SPECS, uploadZonePadding, uploadZoneStyle, MEDIA_UPLOAD_MIME_TYPES, type ProjectDetailsFormValues } from '../types'
 
 const MEDIA_ACCEPT = MEDIA_UPLOAD_MIME_TYPES.join(',')
 
@@ -132,35 +133,22 @@ const Step5 = ({
         <div
           onDragOver={(event) => event.preventDefault()}
           onDrop={handleFooterMockupDrop}
+          style={uploadZoneStyle(IMAGE_SPECS.footerMockup)}
           className={[
-            'relative flex flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed bg-background/30 p-4 text-center transition',
+            'relative flex flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed bg-background/30 text-center transition',
+            uploadZonePadding(Boolean(footerMockupPreview), 'p-4'),
             footerMockupPreview ? 'border-border/40 bg-background/40' : 'border-border/55 hover:border-accent/50',
             errors?.footerMockup ? 'border-error/60' : '',
           ].join(' ')}
         >
           {footerMockupPreview ? (
-            <>
-              <img
-                src={footerMockupPreview}
-                alt="Footer brand mockup preview"
-                className="h-20 w-full rounded-xl object-cover shadow-[0_16px_30px_-26px_rgba(15,17,21,0.85)]"
-              />
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => onFooterMockupChange(null)}
-                  className="inline-flex items-center rounded-xl border border-border/60 px-3 py-1.5 text-xs font-semibold text-text-secondary transition hover:border-error/70 hover:text-error"
-                >
-                  Remove
-                </button>
-                <label
-                  htmlFor="footer-mockup-upload"
-                  className="inline-flex cursor-pointer items-center rounded-xl bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent transition hover:bg-accent/20"
-                >
-                  Replace
-                </label>
-              </div>
-            </>
+            <ImageUploadPreview
+              src={footerMockupPreview}
+              alt="Footer brand mockup preview"
+              spec={IMAGE_SPECS.footerMockup}
+              inputId="footer-mockup-upload"
+              onRemove={() => onFooterMockupChange(null)}
+            />
           ) : (
             <>
               <div className="flex flex-col items-center gap-2">

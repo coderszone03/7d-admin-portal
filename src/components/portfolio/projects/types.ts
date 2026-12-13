@@ -198,6 +198,16 @@ export const IMAGE_SPECS: Record<ProjectImageSlot, ImageSpec> = {
   footerMockup: { label: 'Footer brand strip', width: 408, height: 280 },
 }
 
+/**
+ * Upload-zone style for a slot: caps the zone at the image's reference width (so
+ * small assets aren't blown up) and, once an image is present, drops the padding so
+ * the preview fills the whole zone.
+ */
+export const uploadZoneStyle = (spec: ImageSpec): { maxWidth: number } => ({ maxWidth: spec.width })
+
+export const uploadZonePadding = (hasPreview: boolean, emptyPadding = 'p-6') =>
+  hasPreview ? 'overflow-hidden p-0' : emptyPadding
+
 const ASPECT_RATIO_TOLERANCE = 0.03
 // Upper bound so oversized uploads (e.g. 4500×4500) are rejected. Files may be up to
 // this multiple of the reference spec — generous enough for retina assets, but it stops

@@ -1,5 +1,6 @@
 import { useRef, type ChangeEvent, type DragEvent } from 'react'
-import { MEDIA_UPLOAD_MIME_TYPES, type ProjectDetailsFormValues, type ProjectMediaField } from '../types'
+import ImageUploadPreview from './ImageUploadPreview'
+import { IMAGE_SPECS, uploadZonePadding, uploadZoneStyle, MEDIA_UPLOAD_MIME_TYPES, type ProjectDetailsFormValues, type ProjectMediaField } from '../types'
 
 type ProjectMediaStepProps = {
   values: ProjectDetailsFormValues
@@ -95,37 +96,25 @@ const Step3 = ({
           const error = errors[field]
 
           return (
+            <>
             <div
               {...dropHandlers(field)}
+              style={uploadZoneStyle(IMAGE_SPECS[field])}
               className={[
-                'relative flex flex-col items-center justify-center gap-4 rounded-3xl border-2 border-dashed border-border/55 bg-background/30 p-6 text-center transition',
+                'relative flex flex-col items-center justify-center gap-4 rounded-3xl border-2 border-dashed border-border/55 bg-background/30 text-center transition',
+                uploadZonePadding(hasPreview),
                 hasPreview ? 'border-border/40 bg-background/40' : 'hover:border-accent/50',
                 error ? 'border-error/60' : '',
               ].join(' ')}
             >
-              {hasPreview ? (
-                <>
-                  <img
-                    src={preview ?? ''}
-                    alt="Client project mockup preview"
-                    className="h-48 w-full rounded-2xl object-cover shadow-[0_20px_38px_-30px_rgba(15,17,21,0.85)]"
-                  />
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => onAssetRemove(field)}
-                      className="inline-flex items-center rounded-xl border border-border/60 px-3 py-1.5 text-xs font-semibold text-text-secondary transition hover:border-error/70 hover:text-error"
-                    >
-                      Remove
-                    </button>
-                    <label
-                      htmlFor={inputId}
-                      className="inline-flex cursor-pointer items-center rounded-xl bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent transition hover:bg-accent/20"
-                    >
-                      Replace
-                    </label>
-                  </div>
-                </>
+              {preview ? (
+                <ImageUploadPreview
+                  src={preview}
+                  alt="Client project mockup preview"
+                  spec={IMAGE_SPECS[field]}
+                  inputId={inputId}
+                  onRemove={() => onAssetRemove(field)}
+                />
               ) : (
                 <>
                   <div className="flex flex-col items-center gap-2">
@@ -153,9 +142,9 @@ const Step3 = ({
                 className="hidden"
                 onChange={(event) => handleFileInput(field, event)}
               />
-
-              {error ? <p className="mt-2 text-xs text-error">{error}</p> : null}
             </div>
+            {error ? <p className="text-xs text-error">{error}</p> : null}
+            </>
           )
         })()}
         </div>
@@ -187,35 +176,22 @@ const Step3 = ({
 
                 <div
                   {...dropHandlers(field)}
+                  style={uploadZoneStyle(IMAGE_SPECS[field])}
                   className={[
-                    'relative flex flex-col items-center justify-center gap-4 rounded-3xl border-2 border-dashed border-border/55 bg-background/30 p-6 text-center transition',
+                    'relative flex flex-col items-center justify-center gap-4 rounded-3xl border-2 border-dashed border-border/55 bg-background/30 text-center transition',
+                    uploadZonePadding(hasPreview),
                     hasPreview ? 'border-border/40 bg-background/40' : 'hover:border-accent/50',
                     error ? 'border-error/60' : '',
                   ].join(' ')}
                 >
-                  {hasPreview ? (
-                    <>
-                      <img
-                        src={preview ?? ''}
-                        alt={`${title} preview`}
-                        className="h-48 w-full rounded-2xl object-cover shadow-[0_20px_38px_-30px_rgba(15,17,21,0.85)]"
-                      />
-                      <div className="flex items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => onAssetRemove(field)}
-                          className="inline-flex items-center rounded-xl border border-border/60 px-3 py-1.5 text-xs font-semibold text-text-secondary transition hover:border-error/70 hover:text-error"
-                        >
-                          Remove
-                        </button>
-                        <label
-                          htmlFor={inputId}
-                          className="inline-flex cursor-pointer items-center rounded-xl bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent transition hover:bg-accent/20"
-                        >
-                          Replace
-                        </label>
-                      </div>
-                    </>
+                  {preview ? (
+                    <ImageUploadPreview
+                      src={preview}
+                      alt={`${title} preview`}
+                      spec={IMAGE_SPECS[field]}
+                      inputId={inputId}
+                      onRemove={() => onAssetRemove(field)}
+                    />
                   ) : (
                     <>
                       <div className="flex flex-col items-center gap-2">

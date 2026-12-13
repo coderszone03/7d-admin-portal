@@ -1,5 +1,6 @@
 import type { ChangeEvent, DragEvent } from 'react'
-import { MEDIA_UPLOAD_MIME_TYPES, normalizeWebsiteUrl, type ProjectDetailsFormValues } from '../types'
+import ImageUploadPreview from './ImageUploadPreview'
+import { IMAGE_SPECS, uploadZonePadding, uploadZoneStyle, MEDIA_UPLOAD_MIME_TYPES, normalizeWebsiteUrl, type ProjectDetailsFormValues } from '../types'
 
 const MEDIA_ACCEPT = MEDIA_UPLOAD_MIME_TYPES.join(',')
 
@@ -75,35 +76,22 @@ const Step4 = ({
         </p>
         <div
           {...dropHandlers(onLandscapeMockupChange)}
+          style={uploadZoneStyle(IMAGE_SPECS.landscapeMockup)}
           className={[
-            'relative flex flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed bg-background/30 p-4 text-center transition',
+            'relative flex flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed bg-background/30 text-center transition',
+            uploadZonePadding(Boolean(landscapeMockupPreview), 'p-4'),
             landscapeMockupPreview ? 'border-border/40 bg-background/40' : 'border-border/55 hover:border-accent/50',
             errors.landscapeMockup ? 'border-error/60' : '',
           ].join(' ')}
         >
           {landscapeMockupPreview ? (
-            <>
-              <img
-                src={landscapeMockupPreview}
-                alt="Landscape mockup preview"
-                className="h-32 w-full rounded-2xl object-cover shadow-[0_18px_32px_-28px_rgba(15,17,21,0.85)]"
-              />
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => onLandscapeMockupChange(null)}
-                  className="inline-flex items-center rounded-xl border border-border/60 px-3 py-1.5 text-xs font-semibold text-text-secondary transition hover:border-error/70 hover:text-error"
-                >
-                  Remove
-                </button>
-                <label
-                  htmlFor="landscape-mockup-upload"
-                  className="inline-flex cursor-pointer items-center rounded-xl bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent transition hover:bg-accent/20"
-                >
-                  Replace
-                </label>
-              </div>
-            </>
+            <ImageUploadPreview
+              src={landscapeMockupPreview}
+              alt="Landscape mockup preview"
+              spec={IMAGE_SPECS.landscapeMockup}
+              inputId="landscape-mockup-upload"
+              onRemove={() => onLandscapeMockupChange(null)}
+            />
           ) : (
             <>
               <div className="flex flex-col items-center gap-2">
@@ -145,35 +133,22 @@ const Step4 = ({
         </p>
         <div
           {...dropHandlers(onWebsiteMockupChange)}
+          style={uploadZoneStyle(IMAGE_SPECS.websiteMockup)}
           className={[
-            'relative flex flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed bg-background/30 p-4 text-center transition',
+            'relative flex flex-col items-center justify-center gap-4 rounded-2xl border-2 border-dashed bg-background/30 text-center transition',
+            uploadZonePadding(Boolean(websiteMockupPreview), 'p-4'),
             websiteMockupPreview ? 'border-border/40 bg-background/40' : 'border-border/55 hover:border-accent/50',
             errors.websiteMockup ? 'border-error/60' : '',
           ].join(' ')}
         >
           {websiteMockupPreview ? (
-            <>
-              <img
-                src={websiteMockupPreview}
-                alt="Website mockup preview"
-                className="h-32 w-full rounded-2xl object-cover shadow-[0_18px_32px_-28px_rgba(15,17,21,0.85)]"
-              />
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => onWebsiteMockupChange(null)}
-                  className="inline-flex items-center rounded-xl border border-border/60 px-3 py-1.5 text-xs font-semibold text-text-secondary transition hover:border-error/70 hover:text-error"
-                >
-                  Remove
-                </button>
-                <label
-                  htmlFor="website-mockup-upload"
-                  className="inline-flex cursor-pointer items-center rounded-xl bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent transition hover:bg-accent/20"
-                >
-                  Replace
-                </label>
-              </div>
-            </>
+            <ImageUploadPreview
+              src={websiteMockupPreview}
+              alt="Website mockup preview"
+              spec={IMAGE_SPECS.websiteMockup}
+              inputId="website-mockup-upload"
+              onRemove={() => onWebsiteMockupChange(null)}
+            />
           ) : (
             <>
               <div className="flex flex-col items-center gap-2">

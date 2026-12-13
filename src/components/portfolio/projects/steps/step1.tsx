@@ -1,6 +1,10 @@
 import { useMemo, useState, type ChangeEvent, type DragEvent, type KeyboardEvent } from 'react'
 
+import ImageUploadPreview from './ImageUploadPreview'
 import {
+  IMAGE_SPECS,
+  uploadZonePadding,
+  uploadZoneStyle,
   MAX_DESCRIPTION_LENGTH,
   MAX_KEYWORDS,
   PROJECT_CATEGORY_OPTIONS,
@@ -374,8 +378,10 @@ const Step1 = ({
             onDragOver={handleThumbnailDragOver}
             onDragEnter={handleThumbnailDragOver}
             onDragLeave={handleThumbnailDragLeave}
+            style={uploadZoneStyle(IMAGE_SPECS.thumbnail)}
             className={[
-              'relative flex flex-col items-center justify-center gap-4 rounded-3xl border-2 border-dashed bg-background/30 p-6 text-center transition dark:bg-slate-900/70',
+              'relative flex flex-col items-center justify-center gap-4 rounded-3xl border-2 border-dashed bg-background/30 text-center transition dark:bg-slate-900/70',
+              uploadZonePadding(Boolean(values.thumbnailPreview)),
               values.thumbnailPreview ? 'bg-background/40 dark:bg-slate-900' : '',
               isDraggingThumbnail
                 ? 'border-accent bg-accent/5 dark:border-accent'
@@ -385,28 +391,13 @@ const Step1 = ({
             ].join(' ')}
           >
             {values.thumbnailPreview ? (
-              <>
-                <img
-                  src={values.thumbnailPreview}
-                  alt="Project thumbnail preview"
-                  className="h-40 w-full max-w-xs rounded-2xl object-cover shadow-[0_16px_28px_-24px_rgba(15,17,21,0.65)]"
-                />
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={onThumbnailRemove}
-                    className="inline-flex items-center rounded-xl border border-border/60 px-3 py-1.5 text-xs font-semibold text-text-secondary transition hover:border-error/70 hover:text-error"
-                  >
-                    Remove
-                  </button>
-                  <label
-                    htmlFor="project-thumbnail"
-                    className="inline-flex cursor-pointer items-center rounded-xl bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent transition hover:bg-accent/20"
-                  >
-                    Replace
-                  </label>
-                </div>
-              </>
+              <ImageUploadPreview
+                src={values.thumbnailPreview}
+                alt="Project thumbnail preview"
+                spec={IMAGE_SPECS.thumbnail}
+                inputId="project-thumbnail"
+                onRemove={onThumbnailRemove}
+              />
             ) : (
               <>
                 <div className="flex flex-col items-center gap-2">
